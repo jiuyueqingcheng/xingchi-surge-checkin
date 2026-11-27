@@ -82,7 +82,7 @@ $.merge = typeof $argument === "object" && !!$argument && $argument.merge === tr
 
 if ($.merge) $.msg = (...a) => console.log(a.filter((x) => typeof x === "string" && x).join("\n"));
 
-const SCRIPT_VERSION = "2026-11-27.r2";
+const SCRIPT_VERSION = "2026-11-27.r3";
 
 $.log(`[INFO] 脚本版本 ${SCRIPT_VERSION}`);
 
@@ -271,7 +271,10 @@ async function checkin(account) {
 
     const status = statusRes.json;
     if (!status || typeof status !== "object" || Array.isArray(status) || typeof status.claimed_today !== "boolean") {
-        return { title: "⚠️ 签到待确认", content: "签到状态查询未返回有效结果，请到网站核对签到记录" };
+        // 把实际返回的内容摘要带上，方便从通知里直接看出问题（不含 token）
+        const keys = status && typeof status === "object" && !Array.isArray(status) ? Object.keys(status).join(",") : "";
+        const hint = keys ? `（返回字段：${keys}）` : "";
+        return { title: "⚠️ 签到待确认", content: `签到状态查询未返回有效结果${hint}，请到网站核对签到记录` };
     }
 
     // 账号名：优先用 $argument/BoxJS 里填的 name，否则查 profile，查不到就用 token 尾号
@@ -299,8 +302,12 @@ async function checkin(account) {
     try {
         doRes = await request("POST", "/user/checkin", bearerHeaders(accessToken), undefined, "签到");
     } catch (error) {
+        // 今日已签过（竞态：状态查询时还没签，POST 时已签）：按已签到处理
+        if (error && (error.reason === "CHECKIN_ALREADY_CLAIMED" || /already claimed/i.test(`${error.apiMessage || ""} ${error.message || ""}`))) {
+            return await confirmAlreadyClaimed();
+        }
         // POST 时 token 刚好过期：刷新一次再试
-        if (error && error.status === 401 && refreshToken) {
+        if (error && isAuthError(error) && refreshToken) {
             const refreshed = await tryRefresh(refreshToken);
             if (refreshed) {
                 persistTokens(refreshed.access_token, refreshed.refresh_token);
@@ -309,14 +316,34 @@ async function checkin(account) {
                 try {
                     doRes = await request("POST", "/user/checkin", bearerHeaders(accessToken), undefined, "签到（刷新后重试）");
                 } catch (e2) {
+                    if (e2 && (e2.reason === "CHECKIN_ALREADY_CLAIMED" || /already claimed/i.test(`${e2.apiMessage || ""} ${e2.message || ""}`))) {
+                        return await confirmAlreadyClaimed();
+                    }
+                    if (e2 && isAuthError(e2)) {
+                        return { title: "❌ Token 已失效", content: "access_token 已过期且刷新失败，请在浏览器里打开一次星驰API（登录状态，自动重新抓取），或在 BoxJS 重新填写 Token" };
+                    }
                     return { title: "⚠️ 签到待确认", content: `🎁 签到奖励：待确认\n${stats}\n\n签到请求失败\n${e2.message}`, balance: stats };
                 }
             } else {
                 return { title: "❌ Token 已失效", content: "access_token 已过期且刷新失败，请在浏览器里打开一次星驰API（登录状态，自动重新抓取），或在 BoxJS 重新填写 Token" };
             }
+        } else if (error && isAuthError(error)) {
+            return { title: "❌ Token 已失效", content: "access_token 已过期且刷新失败，请在浏览器里打开一次星驰API（登录状态，自动重新抓取），或在 BoxJS 重新填写 Token" };
         } else {
             return { title: "⚠️ 签到待确认", content: `🎁 签到奖励：待确认\n${stats}\n\n签到请求失败\n${error.message}`, balance: stats };
         }
+    }
+
+    // POST 返回已签过也可能以 code !== 0 的错误形式出现（上面 catch 已处理），
+    // 这里再兜底一次：万一返回的是 200 带 reason 的旧格式。
+    async function confirmAlreadyClaimed() {
+        try {
+            const again = await request("GET", "/user/checkin", bearerHeaders(accessToken), undefined, "签到状态复查");
+            if (again.json && again.json.claimed_today === true) {
+                return { title: "✅ 今日签到已确认", content: `🎁 今日奖励：+${formatAmount(again.json.amount)}（今日已签到）\n${formatStats(again.json)}`, balance: formatStats(again.json) };
+            }
+        } catch (_) {}
+        return { title: "✅ 今日签到已确认", content: `🎁 今日奖励：今日已签到\n${stats}`, balance: stats };
     }
 
     const body = doRes.json;
@@ -325,17 +352,11 @@ async function checkin(account) {
         return { title: "✅ 今日签到已确认", content: `🎁 本次奖励：+${formatAmount(body.amount)}\n${formatStats(newStatus)}`, balance: formatStats(newStatus) };
     }
 
-    // 今日已签过（竞态：状态查询时还没签，POST 时已签）
+    // 今日已签过（竞态：状态查询时还没签，POST 时已签；旧格式返回 200 带 reason）
     const reason = body && typeof body.reason === "string" ? body.reason : "";
     const message = body && typeof body.message === "string" ? body.message : "";
     if (reason === "CHECKIN_ALREADY_CLAIMED" || /already/i.test(message)) {
-        try {
-            const again = await request("GET", "/user/checkin", bearerHeaders(accessToken), undefined, "签到状态复查");
-            if (again.json && again.json.claimed_today === true) {
-                return { title: "✅ 今日签到已确认", content: `🎁 今日奖励：+${formatAmount(again.json.amount)}（今日已签到）\n${formatStats(again.json)}`, balance: formatStats(again.json) };
-            }
-        } catch (_) {}
-        return { title: "✅ 今日签到已确认", content: `🎁 今日奖励：今日已签到\n${stats}`, balance: stats };
+        return await confirmAlreadyClaimed();
     }
 
     return { title: "⚠️ 签到待确认", content: `🎁 签到奖励：待确认\n${stats}\n\n签到未成功：${message || "请到网站核对"}`, balance: stats };
@@ -363,15 +384,26 @@ function formatStats(status) {
     return parts.join("\n");
 }
 
-// 带一次刷新重试的请求：401 时用 refresh_token 换新 access_token 再请求一次。
+// 判断一个请求错误是不是 Token 失效/未授权：HTTP 401，或 body 里 code/reason
+// 表明 token 无效/过期（有的错误 HTTP 状态是 200，只看 HTTP 状态会漏掉）。
+function isAuthError(error) {
+    if (!error) return false;
+    if (error.status === 401) return true;
+    const code = error.code;
+    if (code === 401 || code === "INVALID_TOKEN" || code === "UNAUTHORIZED" || code === "TOKEN_EXPIRED" || code === "TOKEN_INVALID") return true;
+    const text = `${error.apiMessage || ""} ${error.reason || ""} ${error.message || ""}`;
+    return /invalid token|unauthorized|token (expired|invalid|required)|authorization/i.test(text);
+}
+
+// 带一次刷新重试的请求：Token 失效时用 refresh_token 换新 access_token 再请求一次。
 // 返回 {json, refreshed, accessToken, refreshToken} 或 {expired: true}。
 async function requestWithRefresh(method, path, accessToken, refreshToken, persistTokens, label) {
     try {
         const res = await request(method, path, bearerHeaders(accessToken), undefined, label);
         return { json: res.json, refreshed: false, accessToken, refreshToken };
     } catch (error) {
-        if (error && error.status === 401 && refreshToken) {
-            debug(`${label} 返回 401，尝试刷新 token`);
+        if (error && isAuthError(error) && refreshToken) {
+            debug(`${label} Token 失效（${error.code || error.status || ""}），尝试刷新 token`);
             const refreshed = await tryRefresh(refreshToken);
             if (refreshed) {
                 persistTokens(refreshed.access_token, refreshed.refresh_token);
@@ -379,7 +411,7 @@ async function requestWithRefresh(method, path, accessToken, refreshToken, persi
                 return { json: res.json, refreshed: true, accessToken: refreshed.access_token, refreshToken: refreshed.refresh_token };
             }
         }
-        if (error && error.status === 401) return { expired: true };
+        if (error && isAuthError(error)) return { expired: true };
         throw error;
     }
 }
@@ -493,7 +525,18 @@ function request(method, path, headers, body, label) {
             // 本站 API 返回 {code, data, message, reason} 信封：
             // 成功时 code === 0，真正的数据在 data 里（前端 axios 拦截器就是这么拆的）；
             // 这里直接拆开，让调用方拿到 data 本身。
-            // code !== 0 的错误原样返回，调用方按 reason/message 判断（如已签到）。
+            // code !== 0 是业务错误：直接抛错，并把 code/message/reason 带上，
+            // 调用方按 reason 判断（如已签到），按 code 判断是不是 Token 失效。
+            // 注意：有的错误 HTTP 状态是 200（不是 401），所以不能只看 HTTP 状态。
+            if (typeof json.code !== "undefined" && json.code !== 0) {
+                const err = new Error(`${label}失败：${typeof json.message === "string" && json.message ? json.message : `code=${json.code}`}`);
+                err.status = status;
+                err.code = json.code;
+                err.reason = typeof json.reason === "string" ? json.reason : "";
+                err.apiMessage = typeof json.message === "string" ? json.message : "";
+                reject(err);
+                return;
+            }
             if (json.code === 0 && json.data !== undefined) {
                 json = json.data;
             }
