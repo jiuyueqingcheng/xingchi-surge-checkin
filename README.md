@@ -17,13 +17,11 @@
 
 ## 安装
 
-在 Surge 里导入模块（安装链接见仓库主页，或直接用下面的 jsdelivr 地址）：
+在 Surge 里导入模块（安装链接见仓库主页，或直接用下面的原版地址）：
 
 ```
-https://cdn.jsdelivr.net/gh/JiuYueQingCheng/xingchi-surge-checkin@main/xingchi.sgmodule
+https://raw.githubusercontent.com/JiuYueQingCheng/xingchi-surge-checkin/main/xingchi.sgmodule
 ```
-
-jsdelivr 的 `@main` 缓存更新有延迟，刚发布后如果打不开或内容是旧的，用提交哈希固定的链接（发布时会给出）。
 
 ## 首次使用：抓 Token
 

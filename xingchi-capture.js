@@ -32,7 +32,7 @@
  *
  * ===== Surge（见 xingchi.sgmodule）=====
  * [Script]
- * 星驰API Token获取 = type=http-request,pattern=^https://(api\\.)?xingchiapi\\.com/api/v1/,requires-body=true,script-path=https://cdn.jsdelivr.net/gh/JiuYueQingCheng/xingchi-surge-checkin@main/xingchi-capture.js,argument=capture=true
+ * 星驰API Token获取 = type=http-request,pattern=^https://(api\\.)?xingchiapi\\.com/api/v1/,requires-body=true,script-path=https://raw.githubusercontent.com/JiuYueQingCheng/xingchi-surge-checkin/main/xingchi-capture.js,argument=capture=true
  */
 
 const $ = new Env("星驰API Token 获取");
