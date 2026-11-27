@@ -7,17 +7,21 @@
  *  /api/v1/auth/refresh、/api/v1/user/profile 均真实存在）
  *
  * 原理（该站是 New-API 系分支，/api/v1 前缀）：
+ *   所有接口返回 {code, data, message, reason} 信封（前端 axios 拦截器会拆开）：
+ *   成功时 code === 0，真正的数据在 data 里；失败时 code !== 0，
+ *   message/reason 说明原因。本脚本在 request() 里收到 code === 0
+ *   就直接取 data，调用方拿到的就是 data 本身。
  *   GET  /user/checkin
- *     -> {claimed_today, amount, total_count, total_amount}
+ *     -> data = {claimed_today, amount, total_count, total_amount}
  *        claimed_today：今天是否已签到；amount：今日奖励额度；
  *        total_count：累计签到天数；total_amount：累计奖励额度。
  *   POST /user/checkin
- *     -> 成功：{status: {claimed_today, amount, total_count, total_amount},
+ *     -> 成功：data = {status: {claimed_today, amount, total_count, total_amount},
  *               amount}（amount 为本次奖励）
  *     -> 今日已签过：错误 reason = "CHECKIN_ALREADY_CLAIMED"
  *   GET  /user/profile（仅用于取账号名，失败时忽略）
  *   POST /auth/refresh {refresh_token}
- *     -> {access_token, refresh_token, expires_in}
+ *     -> data = {access_token, refresh_token, expires_in}
  *     access_token 过期时用它换新 token，不用重新登录。
  *
  * 认证：所有请求带 Authorization: Bearer <access_token>。
@@ -78,7 +82,7 @@ $.merge = typeof $argument === "object" && !!$argument && $argument.merge === tr
 
 if ($.merge) $.msg = (...a) => console.log(a.filter((x) => typeof x === "string" && x).join("\n"));
 
-const SCRIPT_VERSION = "2026-11-27.r1";
+const SCRIPT_VERSION = "2026-11-27.r2";
 
 $.log(`[INFO] 脚本版本 ${SCRIPT_VERSION}`);
 
@@ -484,6 +488,14 @@ function request(method, path, headers, body, label) {
             if (!json || typeof json !== "object" || Array.isArray(json)) {
                 reject(new Error(`${label}响应格式异常，请到网站检查`));
                 return;
+            }
+
+            // 本站 API 返回 {code, data, message, reason} 信封：
+            // 成功时 code === 0，真正的数据在 data 里（前端 axios 拦截器就是这么拆的）；
+            // 这里直接拆开，让调用方拿到 data 本身。
+            // code !== 0 的错误原样返回，调用方按 reason/message 判断（如已签到）。
+            if (json.code === 0 && json.data !== undefined) {
+                json = json.data;
             }
 
             resolve({ json, headers: response.headers || {} });
