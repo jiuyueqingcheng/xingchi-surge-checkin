@@ -17,11 +17,13 @@
 
 ## 安装
 
-在 Surge 里导入模块（安装链接见仓库主页，或直接用下面的原版地址）：
+在 Surge 里导入模块（安装链接见仓库主页，或直接用下面的 jsdelivr 地址）：
 
 ```
-https://raw.githubusercontent.com/JiuYueQingCheng/xingchi-surge-checkin/main/xingchi.sgmodule
+https://cdn.jsdelivr.net/gh/JiuYueQingCheng/xingchi-surge-checkin@main/xingchi.sgmodule
 ```
+
+jsdelivr 的 `@main` 缓存更新有延迟，刚发布后如果打不开或内容是旧的，用提交哈希固定的链接（发布时会给出）。
 
 ## 首次使用：抓 Token
 
@@ -30,16 +32,6 @@ https://raw.githubusercontent.com/JiuYueQingCheng/xingchi-surge-checkin/main/xin
 3. 在浏览器里打开一次 https://xingchiapi.com（登录状态），随便浏览/刷新一下。
 4. 抓到 Token 后会弹一次通知“✅ 星驰API Token 已更新”。
 5. 之后每天 09:00（默认）自动签到，或在 Surge 里手动跑一次“星驰API签到”验证。
-
-## 抓不到 Token 时排查
-
-按顺序检查：
-
-1. **Surge 在运行**：确认 Surge 已开启（VPN 图标在状态栏），请求要走 Surge 才能被拦截。
-2. **证书已信任**：iOS 设置 → 通用 → 关于本机 → 证书信任设置 → 打开 Surge 证书的信任开关。只安装不信任是拦截不到 HTTPS 的。装好后重启一次 Surge。
-3. **模块已更新**：在 Surge 模块列表里确认“星驰API签到”已启用，且脚本是最新版（抓包脚本版本 2026-11-27.r2）。
-4. **在浏览器里登录并刷新**：打开 https://xingchiapi.com，确认已登录（能看到控制台/签到入口），然后刷新一次页面，让浏览器发一次带 Authorization 的 API 请求。
-5. **看 Surge 日志**：Surge → 日志里搜“星驰API Token”，有“access_token 已更新”就是抓到了；显示“请求里没有 Authorization Bearer token”说明浏览器这次没发带 token 的请求，换个页面（控制台/签到页）再刷新一次。
 
 ## 手动填 Token（抓不到时）
 

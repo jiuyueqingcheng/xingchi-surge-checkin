@@ -63,7 +63,7 @@
  *
  * ===== Surge =====
  * [Script]
- * 星驰API签到 = type=cron,cronexp="0 9 * * *",timeout=60,script-path=https://raw.githubusercontent.com/JiuYueQingCheng/xingchi-surge-checkin/main/xingchi.js,argument=policy=DIRECT
+ * 星驰API签到 = type=cron,cronexp="0 9 * * *",timeout=60,script-path=https://cdn.jsdelivr.net/gh/JiuYueQingCheng/xingchi-surge-checkin@main/xingchi.js,argument=policy=DIRECT
  * 也可以直接用随附的 xingchi.sgmodule 导入 Surge（见 README.md）。
  *
  * ===== Loon / Quantumult X / Stash =====
