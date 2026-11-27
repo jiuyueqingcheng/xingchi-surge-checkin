@@ -23,7 +23,7 @@
 
 [Script]
 星驰API签到 = type=cron,cronexp="{{{checkin_minute}}} {{{checkin_hour}}} * * *",timeout=60,script-path=https://raw.githubusercontent.com/JiuYueQingCheng/xingchi-surge-checkin/main/xingchi.js,argument=policy={{{policy}}}
-星驰API Token获取 = type=http-request,pattern=^https://(api\.)?xingchiapi\.com/api/v1/,requires-body=true,script-path=https://raw.githubusercontent.com/JiuYueQingCheng/xingchi-surge-checkin/main/xingchi-capture.js,argument=capture={{{capture}}}
+星驰API Token获取 = type=http-request,pattern=^https://(api\.)?xingchiapi\.com/api/v1/,script-path=https://raw.githubusercontent.com/JiuYueQingCheng/xingchi-surge-checkin/main/xingchi-capture.js,argument=capture={{{capture}}}
 
 [MITM]
 hostname = api.xingchiapi.com, xingchiapi.com

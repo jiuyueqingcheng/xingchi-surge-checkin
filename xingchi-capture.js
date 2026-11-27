@@ -6,9 +6,9 @@
  * Authorization: Bearer <access_token>，存到 $persistentStore
  * （xingchi_access_token），签到脚本（xingchi.js）下次运行直接用它，
  * 不用手动复制。
- * 浏览器自动刷新 token 时（POST /auth/refresh），本脚本还会从请求体里
- * 取出 refresh_token，存到 $persistentStore（xingchi_refresh_token），
- * 供签到脚本在 access_token 过期时换新 token 用。
+ * 注意：本脚本不读请求体（不设 requires-body），因为带 requires-body
+ * 时部分 GET 请求可能不触发脚本；refresh_token 由签到脚本在
+ * access_token 过期自动刷新时自己保存更新，不依赖本脚本抓取。
  *
  * 开关：模块参数 capture（默认开）。
  *   - 想让它自动抓：保持 capture=true（默认），在浏览器里打开一次
@@ -32,12 +32,12 @@
  *
  * ===== Surge（见 xingchi.sgmodule）=====
  * [Script]
- * 星驰API Token获取 = type=http-request,pattern=^https://(api\\.)?xingchiapi\\.com/api/v1/,requires-body=true,script-path=https://raw.githubusercontent.com/JiuYueQingCheng/xingchi-surge-checkin/main/xingchi-capture.js,argument=capture=true
+ * 星驰API Token获取 = type=http-request,pattern=^https://(api\\.)?xingchiapi\\.com/api/v1/,script-path=https://raw.githubusercontent.com/JiuYueQingCheng/xingchi-surge-checkin/main/xingchi-capture.js,argument=capture=true
  */
 
 const $ = new Env("星驰API Token 获取");
 
-const SCRIPT_VERSION = "2026-11-27.r1";
+const SCRIPT_VERSION = "2026-11-27.r2";
 
 $.log(`[INFO] 脚本版本 ${SCRIPT_VERSION}`);
 
@@ -94,13 +94,14 @@ function getHeader(headers, name) {
 }
 
 // 从 "Bearer <token>" 里取出 token；不是 Bearer 格式返回 ""。
+// 注意：access_token 不一定是 JWT（不一定带 "."），所以只要求长度，
+// 不要求点号分段；Authorization 头本身只会出现在发往本站 API 的请求里。
 function extractBearer(header) {
     if (typeof header !== "string") return "";
     const m = header.trim().match(/^Bearer\s+(.+)$/i);
     if (!m) return "";
     const token = m[1].trim();
-    // JWT 是三段 base64url，太短的不是有效 token，不保存。
-    if (token.length < 20 || token.split(".").length < 2) return "";
+    if (token.length < 20) return "";
     return token;
 }
 
