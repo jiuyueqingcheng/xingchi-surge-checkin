@@ -1,5 +1,5 @@
 /**
- * 星驰API · 每日签到（Token 版）
+ * 星驰API · 每日签到（账号密码版）
  *
  * 目标站：https://xingchiapi.com（星驰API公益站，AI API Gateway）
  * API：https://api.xingchiapi.com/api/v1
@@ -7,6 +7,9 @@
  *  /api/v1/auth/refresh、/api/v1/user/profile 均真实存在）
  *
  * 原理（该站是 New-API 系分支，/api/v1 前缀）：
+ *   POST /auth/login {email, password}
+ *     -> {access_token, refresh_token, expires_in}
+ *        （登录成功后所有请求带 Authorization: Bearer <access_token>）
  *   GET  /user/checkin
  *     -> {claimed_today, amount, total_count, total_amount}
  *        claimed_today：今天是否已签到；amount：今日奖励额度；
@@ -16,59 +19,50 @@
  *               amount}（amount 为本次奖励）
  *     -> 今日已签过：错误 reason = "CHECKIN_ALREADY_CLAIMED"
  *   GET  /user/profile（仅用于取账号名，失败时忽略）
- *   POST /auth/refresh {refresh_token}
- *     -> {access_token, refresh_token, expires_in}
- *     access_token 过期时用它换新 token，不用重新登录。
  *
- * 认证：所有请求带 Authorization: Bearer <access_token>。
+ * 流程：登录 → 查今日签到状态 → 未签到则 POST 签到 → 报告奖励。
+ * 今天已签到过时不重复 POST，直接按状态接口确认并显示今日奖励。
  *
- * 为什么是 Token 版而不是账号密码版：
- *   登录接口 POST /auth/login {email, password, turnstile} 强制要求
- *   Turnstile 人机验证票据（实测：不带 turnstile 直接返回
- *   "turnstile verification failed"），Surge 做不了人机验证，
- *   所以账号密码登录在 Surge 里走不通。
- *   改用 Token：你在浏览器里登录一次星驰API，模块的抓包脚本
- *   （xingchi-capture.js）会自动从浏览器发往 API 的请求里抓到
- *   Authorization 头里的 access_token 并保存；refresh_token 会在
- *   浏览器自动刷新 token 时从 /auth/refresh 请求体里抓到。
- *   抓不到时，把浏览器 localStorage 里的 auth_token / refresh_token
- *   粘贴到 BoxJS（键 xingchi_access_token / xingchi_refresh_token）。
+ * 注意（重要）：本站登录接口强制要求 Turnstile 人机验证票据
+ * （实测：POST /auth/login 不带 turnstile 直接返回
+ * "turnstile verification failed"，reason 为
+ * TURNSTILE_VERIFICATION_FAILED；带假票据同样失败）。
+ * Surge 做不了人机验证，所以账号密码登录在当前会被服务器拒绝，
+ * 签到会报“登录失败：本站要求 Turnstile 人机验证”。
+ * 如果本站之后关掉 Turnstile，本模块无需改动即可正常签到。
+ * 现在能用的签到方式是 Token 版（见仓库 README.md 与 xingchi-token.js.bak，
+ * 浏览器登录一次后自动抓 Token 签到）。
  *
- * 流程：读 token → GET 签到状态（401 则先刷新 token 再重试一次）
- *   → 今日已签到直接确认 → 未签到则 POST 签到 → 报告奖励。
- *   access_token 过期且 refresh_token 也失效时，报 Token 已失效，
- *   请在浏览器里打开一次星驰API（自动重新抓取）或重新粘贴 token。
- *
- * Token 填写（优先 $argument，其次自动抓取 / BoxJS）：
- *   1. 自动抓取（推荐）：模块参数 capture 默认开，在浏览器里打开一次
- *      星驰API（登录状态）即可，抓到后会弹“Token 已更新”。
+ * 账号填写（三选一，优先 $argument）：
+ *   1. Surge 模块参数（推荐）：xingchi.sgmodule 里用 #!arguments 声明了
+ *      username、password，导入模块后在 Surge「编辑参数」里填写，
+ *      模块会把它们拼成 argument=username=...&password=... 传给脚本。
+ *      密码里有 & 请写成 %26，有 = 请写成 %3D（脚本会解码回来）。
  *   2. Surge 脚本的 argument 参数（字符串）：
- *        argument=access_token=你的token&refresh_token=你的refresh_token
+ *        argument=username=你的账号&password=你的密码
  *      或 JSON：
- *        argument={"access_token":"...","refresh_token":"..."}
+ *        argument={"username":"你的账号","password":"你的密码"}
  *      多账号 JSON：
- *        argument={"accounts":[{"access_token":"...","refresh_token":"...","name":"号1"}]}
+ *        argument={"accounts":[{"username":"a","password":"p1"},{"username":"b","password":"p2"}]}
  *   3. BoxJS / $persistentStore：
- *        xingchi_access_token、xingchi_refresh_token
+ *        xingchi_username、xingchi_password
  *      多账号时在 BoxJS 填 xingchi_accounts（JSON 数组，同上格式）。
- *   注意：access_token 是登录凭证，不要发到聊天或公开仓库，
- *   只填在 Surge / BoxJS 本地。
  *
  * 签到：cron 每天在模块参数设定的时间自动运行（默认 09:00）。
  * 时间在 xingchi.sgmodule 的「编辑参数」里改：checkin_hour（0-23，默认 9）、
  * checkin_minute（0-59，默认 0），例如 8 点 30 分就填 8 和 30。结果未确认时请到网站核对。
  *
  * 本版作者：Muse，按 https://xingchiapi.com 的前端 JS（DashboardView、
- * AppLayout、LoginView）与实测 API 响应编写。
+ * AppLayout、LoginView）与实测 API 响应编写；结构与 MyAPI 模块一致。
  *
  * ===== Surge =====
  * [Script]
- * 星驰API签到 = type=cron,cronexp="0 9 * * *",timeout=60,script-path=https://cdn.jsdelivr.net/gh/JiuYueQingCheng/xingchi-surge-checkin@main/xingchi.js,argument=policy=DIRECT
+ * 星驰API签到 = type=cron,cronexp="0 9 * * *",timeout=60,script-path=https://cdn.jsdelivr.net/gh/JiuYueQingCheng/xingchi-surge-checkin@main/xingchi.js,argument=username=你的账号&password=你的密码
  * 也可以直接用随附的 xingchi.sgmodule 导入 Surge（见 README.md）。
  *
  * ===== Loon / Quantumult X / Stash =====
  * 与 MyAPI / AgentRouter 原脚本用法相同，Loon 的 $argument 是对象，
- * Quantumult X / Stash 用 BoxJS 填 token。
+ * Quantumult X / Stash 用 BoxJS 填账号。
  */
 
 const $ = new Env("星驰API");
@@ -78,12 +72,12 @@ $.merge = typeof $argument === "object" && !!$argument && $argument.merge === tr
 
 if ($.merge) $.msg = (...a) => console.log(a.filter((x) => typeof x === "string" && x).join("\n"));
 
-const SCRIPT_VERSION = "2026-11-27.r1";
+const SCRIPT_VERSION = "2026-11-27.r2";
 
 $.log(`[INFO] 脚本版本 ${SCRIPT_VERSION}`);
 
-const ACCESS_KEY = "xingchi_access_token";
-const REFRESH_KEY = "xingchi_refresh_token";
+const USER_KEY = "xingchi_username";
+const PASSWORD_KEY = "xingchi_password";
 const ACCOUNTS_KEY = "xingchi_accounts";
 const CLEAR_KEY = "xingchi_clear";
 const DEBUG_KEY = "xingchi_debug";
@@ -107,7 +101,7 @@ const BASE_URL = "https://api.xingchiapi.com/api/v1";
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
 
 run().catch((error) => {
-    // 只输出脚本主动生成的错误，不转储 token、请求和原始响应。
+    // 只输出脚本主动生成的错误，不转储账号、请求和原始响应。
     saveStatus("fail", error.message);
     $.msg($.name, "❌ 运行失败", error.message);
 }).finally(() => $.done());
@@ -118,11 +112,11 @@ function parseArgument(raw) {
     if (typeof raw !== "string") return {};
     const text = raw.trim();
     if (!text) return {};
-    // JSON：{"access_token":"..."} 或 {"accounts":[...]}
+    // JSON：{"username":"...","password":"..."} 或 {"accounts":[...]}
     if (text.startsWith("{")) {
         try { return JSON.parse(text); } catch (_) { return {}; }
     }
-    // 查询串：access_token=...&refresh_token=...&policy=...&debug=true
+    // 查询串：username=...&password=...&policy=...&debug=true
     const out = {};
     for (const part of text.split("&")) {
         const eq = part.indexOf("=");
@@ -138,21 +132,21 @@ async function run() {
     const clear = $.getdata(CLEAR_KEY);
 
     if (clear === "true" || clear === "1") {
-        const aCleared = $.setdata("", ACCESS_KEY);
-        const rCleared = $.setdata("", REFRESH_KEY);
-        if (!aCleared || !rCleared) {
-            throw new Error("Token 清除失败，请在 BoxJS 中检查并手动清空");
+        const userCleared = $.setdata("", USER_KEY);
+        const passwordCleared = $.setdata("", PASSWORD_KEY);
+        if (!userCleared || !passwordCleared) {
+            throw new Error("账号信息清除失败，请在 BoxJS 中检查并手动清空");
         }
         $.setdata("false", CLEAR_KEY);
-        $.msg($.name, "✅ Token 已清除", "需要继续签到时，请在浏览器里打开一次星驰API重新抓取，或在 BoxJS 重新填写 Token");
+        $.msg($.name, "✅ 账号信息已清除", "需要继续签到时，请在 BoxJS 重新填写账号和密码");
         return;
     }
 
     const accounts = readAccounts();
 
     if (!accounts.length) {
-        saveStatus("none", "未配置 Token");
-        $.msg($.name, "🚫 未配置 Token", `请在浏览器里打开一次星驰API（登录状态，自动抓取），或在 ${SETTINGS_PAGE} 填写 access_token / refresh_token`);
+        saveStatus("none", "未配置账号");
+        $.msg($.name, "🚫 未配置账号", `请在 ${SETTINGS_PAGE} 的星驰API 中分别填写账号和密码并保存`);
         return;
     }
 
@@ -167,19 +161,19 @@ async function run() {
         }
     }
 
-    // Token 失效 = 需要重新抓取，对应体检里的「需重新抓取」
-    const tokenFailed = results.some((result) => result.title === "❌ Token 已失效");
+    // 登录失败 = 账号密码需要更新，对应体检里的「需重新抓取」
+    const loginFailed = results.some((result) => result.title === "❌ 登录失败");
     const failed = results.find((result) => result.title === "❌ 运行失败");
 
-    if (tokenFailed) saveStatus("cookie", "Token 已失效,请重新抓取");
+    if (loginFailed) saveStatus("cookie", "登录失败,请检查账号密码");
     else if (failed) saveStatus("fail", failed.content);
     else saveStatus("ok", results.map((result) => result.content.split("\n")[0].replace(/^🎁\s*/, "")).join(" · "), results.length === 1 ? results[0].balance : undefined);
 
     if (results.length === 1) {
-        $.msg($.name, results[0].title, `👤 账号：${maskAccount(accounts[0].name || accounts[0].label || "星驰API")}\n${results[0].content}`);
+        $.msg($.name, results[0].title, `👤 账号：${maskAccount(accounts[0].username)}\n${results[0].content}`);
     } else {
         $.msg($.name, `签到汇总（${results.length} 个账号）`, results.map((result, i) =>
-            `👤 账号 ${i + 1} · ${maskAccount(accounts[i].name || accounts[i].label || "星驰API")}\n${result.title}\n${result.content}`).join("\n\n"));
+            `👤 账号 ${i + 1} · ${maskAccount(accounts[i].username)}\n${result.title}\n${result.content}`).join("\n\n"));
     }
 }
 
@@ -198,7 +192,13 @@ function readAccounts() {
         if (!Array.isArray(accounts) || !accounts.length) {
             throw new Error("多账号必须是非空 JSON 数组；使用单账号时请清空多账号输入框");
         }
-        return accounts.map((account, i) => normalizeAccount(account, i));
+        return accounts.map((account, i) => {
+            if (!account || typeof account.username !== "string" || !account.username.trim()
+                || typeof account.password !== "string" || !account.password) {
+                throw new Error(`多账号第 ${i + 1} 项缺少有效的 username 或 password，请检查插件设置`);
+            }
+            return { username: account.username.trim(), password: account.password };
+        });
     }
 
     // 2. BoxJS 里存的多账号
@@ -207,7 +207,13 @@ function readAccounts() {
         try {
             const accounts = JSON.parse(storedMulti);
             if (Array.isArray(accounts) && accounts.length) {
-                return accounts.map((account, i) => normalizeAccount(account, i));
+                return accounts.map((account, i) => {
+                    if (!account || typeof account.username !== "string" || !account.username.trim()
+                        || typeof account.password !== "string" || !account.password) {
+                        throw new Error(`多账号第 ${i + 1} 项缺少有效的 username 或 password`);
+                    }
+                    return { username: account.username.trim(), password: account.password };
+                });
             }
         } catch (e) {
             if (e.message && e.message.includes("多账号第")) throw e;
@@ -215,23 +221,11 @@ function readAccounts() {
         }
     }
 
-    // 3. 单账号：$argument 优先，其次 BoxJS / $persistentStore（自动抓取存这里）
-    const access = (PLUGIN.access_token || $.getdata(ACCESS_KEY) || "").trim();
-    const refresh = (PLUGIN.refresh_token || $.getdata(REFRESH_KEY) || "").trim();
-    const name = (PLUGIN.name || "").trim();
+    // 3. 单账号：$argument 优先，其次 BoxJS / $persistentStore
+    const username = (PLUGIN.username || $.getdata(USER_KEY) || "").trim();
+    const password = PLUGIN.password || $.getdata(PASSWORD_KEY) || "";
 
-    return access ? [{ access_token: access, refresh_token: refresh, name }] : [];
-}
-
-function normalizeAccount(account, i) {
-    if (!account || typeof account.access_token !== "string" || !account.access_token.trim()) {
-        throw new Error(`多账号第 ${i + 1} 项缺少有效的 access_token，请检查插件设置`);
-    }
-    return {
-        access_token: account.access_token.trim(),
-        refresh_token: typeof account.refresh_token === "string" ? account.refresh_token.trim() : "",
-        name: typeof account.name === "string" ? account.name.trim() : "",
-    };
+    return username && password ? [{ username, password }] : [];
 }
 
 function bearerHeaders(accessToken) {
@@ -245,43 +239,71 @@ function bearerHeaders(accessToken) {
     };
 }
 
-async function checkin(account) {
-    let accessToken = account.access_token;
-    let refreshToken = account.refresh_token || "";
-    // 记住这次用的 token 是不是 $argument 传进来的：是的话刷新后也写回 $persistentStore，
-    // 下次没传 argument 时能直接用新的；不是的话本来就在 $persistentStore 里，刷新后同样更新。
-    const persistTokens = (access, refresh) => {
-        if (access) $.setdata(access, ACCESS_KEY);
-        if (refresh !== undefined && refresh !== null) $.setdata(refresh || "", REFRESH_KEY);
+async function checkin({ username, password }) {
+    const headers = {
+        "User-Agent": UA,
+        Accept: "application/json, text/plain, */*",
+        "Content-Type": "application/json",
+        Origin: "https://xingchiapi.com",
+        Referer: "https://xingchiapi.com/login",
     };
 
-    // 1. 查今日签到状态；401 时先刷新 token 再重试一次
-    let statusRes = await requestWithRefresh("GET", "/user/checkin", accessToken, refreshToken, persistTokens, "签到状态查询");
-    if (statusRes.refreshed) {
-        accessToken = statusRes.accessToken;
-        refreshToken = statusRes.refreshToken;
-    }
-    if (statusRes.expired) {
-        return { title: "❌ Token 已失效", content: "access_token 已过期且刷新失败，请在浏览器里打开一次星驰API（登录状态，自动重新抓取），或在 BoxJS 重新填写 Token" };
+    // 登录：POST /auth/login {email, password}
+    // 注意：本站强制 Turnstile 人机验证，不带有效 turnstile 票据会被拒绝，
+    // 详见文件头注释。登录失败时直接返回，不再继续。
+    let login;
+    try {
+        login = await request("POST", "/auth/login", headers, JSON.stringify({ email: username, password }), "登录");
+    } catch (error) {
+        return { title: "❌ 登录失败", content: `登录请求失败：${error.message}` };
     }
 
-    const status = statusRes.json;
+    const body = login.json;
+
+    // Turnstile 拒绝：服务器明确返回 reason TURNSTILE_VERIFICATION_FAILED
+    if (body && (body.reason === "TURNSTILE_VERIFICATION_FAILED"
+        || (typeof body.message === "string" && /turnstile/i.test(body.message)))) {
+        return { title: "❌ 登录失败", content: "本站登录要求 Turnstile 人机验证，Surge 做不了验证，账号密码登录被服务器拒绝。请用 Token 版签到（浏览器登录一次后自动抓 Token），或等本站关掉 Turnstile 后再用本模块。" };
+    }
+
+    const accessToken = body && typeof body.access_token === "string" && body.access_token ? body.access_token : "";
+
+    if (!accessToken) {
+        const message = body && typeof body.message === "string" && body.message ? body.message : "登录未返回访问令牌";
+        return { title: "❌ 登录失败", content: `请先在星驰API 网页确认账号、密码及是否需要验证，再更新 ${SETTINGS_PAGE}\n服务器返回：${message}` };
+    }
+
+    const authHeaders = bearerHeaders(accessToken);
+
+    // 账号名：优先用登录返回的用户名，否则查 profile，查不到就用账号本身
+    let displayName = "";
+    const loginUser = body.user && typeof body.user === "object" ? body.user : null;
+    if (loginUser) {
+        for (const key of ["username", "name", "nickname", "email"]) {
+            if (typeof loginUser[key] === "string" && loginUser[key].trim()) { displayName = loginUser[key].trim(); break; }
+        }
+    }
+    if (!displayName) {
+        try {
+            const profile = await request("GET", "/user/profile", authHeaders, undefined, "账号查询");
+            displayName = profileName(profile.json) || "";
+        } catch (_) {
+            debug("账号名查询失败，用登录账号代替");
+        }
+    }
+
+    // 1. 查今日签到状态
+    let status;
+    try {
+        const statusRes = await request("GET", "/user/checkin", authHeaders, undefined, "签到状态查询");
+        status = statusRes.json;
+    } catch (error) {
+        return { title: "⚠️ 签到待确认", content: `🎁 签到奖励：待确认\n\n签到状态查询失败\n${error.message}` };
+    }
+
     if (!status || typeof status !== "object" || Array.isArray(status) || typeof status.claimed_today !== "boolean") {
         return { title: "⚠️ 签到待确认", content: "签到状态查询未返回有效结果，请到网站核对签到记录" };
     }
-
-    // 账号名：优先用 $argument/BoxJS 里填的 name，否则查 profile，查不到就用 token 尾号
-    let displayName = (account.name || "").trim();
-    if (!displayName) {
-        try {
-            const profile = await request("GET", "/user/profile", bearerHeaders(accessToken), undefined, "账号查询");
-            displayName = profileName(profile.json) || "";
-        } catch (_) {
-            debug("账号名查询失败，用 token 尾号代替");
-        }
-    }
-    if (!displayName) displayName = `token…${accessToken.slice(-4)}`;
-    account.label = displayName;
 
     const stats = formatStats(status);
 
@@ -293,40 +315,23 @@ async function checkin(account) {
     // 3. 未签到：POST 签到
     let doRes;
     try {
-        doRes = await request("POST", "/user/checkin", bearerHeaders(accessToken), undefined, "签到");
+        doRes = await request("POST", "/user/checkin", authHeaders, undefined, "签到");
     } catch (error) {
-        // POST 时 token 刚好过期：刷新一次再试
-        if (error && error.status === 401 && refreshToken) {
-            const refreshed = await tryRefresh(refreshToken);
-            if (refreshed) {
-                persistTokens(refreshed.access_token, refreshed.refresh_token);
-                accessToken = refreshed.access_token;
-                refreshToken = refreshed.refresh_token;
-                try {
-                    doRes = await request("POST", "/user/checkin", bearerHeaders(accessToken), undefined, "签到（刷新后重试）");
-                } catch (e2) {
-                    return { title: "⚠️ 签到待确认", content: `🎁 签到奖励：待确认\n${stats}\n\n签到请求失败\n${e2.message}`, balance: stats };
-                }
-            } else {
-                return { title: "❌ Token 已失效", content: "access_token 已过期且刷新失败，请在浏览器里打开一次星驰API（登录状态，自动重新抓取），或在 BoxJS 重新填写 Token" };
-            }
-        } else {
-            return { title: "⚠️ 签到待确认", content: `🎁 签到奖励：待确认\n${stats}\n\n签到请求失败\n${error.message}`, balance: stats };
-        }
+        return { title: "⚠️ 签到待确认", content: `🎁 签到奖励：待确认\n${stats}\n\n签到请求失败\n${error.message}`, balance: stats };
     }
 
-    const body = doRes.json;
-    if (body && typeof body === "object" && !Array.isArray(body) && typeof body.amount === "number") {
-        const newStatus = body.status && typeof body.status === "object" ? body.status : status;
-        return { title: "✅ 今日签到已确认", content: `🎁 本次奖励：+${formatAmount(body.amount)}\n${formatStats(newStatus)}`, balance: formatStats(newStatus) };
+    const doBody = doRes.json;
+    if (doBody && typeof doBody === "object" && !Array.isArray(doBody) && typeof doBody.amount === "number") {
+        const newStatus = doBody.status && typeof doBody.status === "object" ? doBody.status : status;
+        return { title: "✅ 今日签到已确认", content: `🎁 本次奖励：+${formatAmount(doBody.amount)}\n${formatStats(newStatus)}`, balance: formatStats(newStatus) };
     }
 
     // 今日已签过（竞态：状态查询时还没签，POST 时已签）
-    const reason = body && typeof body.reason === "string" ? body.reason : "";
-    const message = body && typeof body.message === "string" ? body.message : "";
+    const reason = doBody && typeof doBody.reason === "string" ? doBody.reason : "";
+    const message = doBody && typeof doBody.message === "string" ? doBody.message : "";
     if (reason === "CHECKIN_ALREADY_CLAIMED" || /already/i.test(message)) {
         try {
-            const again = await request("GET", "/user/checkin", bearerHeaders(accessToken), undefined, "签到状态复查");
+            const again = await request("GET", "/user/checkin", authHeaders, undefined, "签到状态复查");
             if (again.json && again.json.claimed_today === true) {
                 return { title: "✅ 今日签到已确认", content: `🎁 今日奖励：+${formatAmount(again.json.amount)}（今日已签到）\n${formatStats(again.json)}`, balance: formatStats(again.json) };
             }
@@ -359,58 +364,11 @@ function formatStats(status) {
     return parts.join("\n");
 }
 
-// 带一次刷新重试的请求：401 时用 refresh_token 换新 access_token 再请求一次。
-// 返回 {json, refreshed, accessToken, refreshToken} 或 {expired: true}。
-async function requestWithRefresh(method, path, accessToken, refreshToken, persistTokens, label) {
-    try {
-        const res = await request(method, path, bearerHeaders(accessToken), undefined, label);
-        return { json: res.json, refreshed: false, accessToken, refreshToken };
-    } catch (error) {
-        if (error && error.status === 401 && refreshToken) {
-            debug(`${label} 返回 401，尝试刷新 token`);
-            const refreshed = await tryRefresh(refreshToken);
-            if (refreshed) {
-                persistTokens(refreshed.access_token, refreshed.refresh_token);
-                const res = await request(method, path, bearerHeaders(refreshed.access_token), undefined, `${label}（刷新后重试）`);
-                return { json: res.json, refreshed: true, accessToken: refreshed.access_token, refreshToken: refreshed.refresh_token };
-            }
-        }
-        if (error && error.status === 401) return { expired: true };
-        throw error;
-    }
-}
-
-// POST /auth/refresh {refresh_token} -> {access_token, refresh_token, expires_in}
-// 失败（401 / 非 JSON / 缺字段）返回 null，不抛错。
-async function tryRefresh(refreshToken) {
-    try {
-        const res = await request("POST", "/auth/refresh", {
-            "User-Agent": UA,
-            Accept: "application/json, text/plain, */*",
-            "Content-Type": "application/json",
-            Origin: "https://xingchiapi.com",
-            Referer: "https://xingchiapi.com/login",
-        }, JSON.stringify({ refresh_token: refreshToken }), "Token 刷新");
-        const body = res.json;
-        if (body && typeof body.access_token === "string" && body.access_token) {
-            return {
-                access_token: body.access_token,
-                refresh_token: typeof body.refresh_token === "string" && body.refresh_token ? body.refresh_token : refreshToken,
-            };
-        }
-        debug("刷新响应里没有 access_token");
-        return null;
-    } catch (error) {
-        debug(`刷新失败：${error.message}`);
-        return null;
-    }
-}
-
 // 记录本次结果，供「签到汇总」：ok 正常 / cookie 需重新抓取 / fail 其他失败 / none 未使用
 function saveStatus(s, msg, asset) {
     msg = String(msg).slice(0, 100);
 
-    // 服务器明确提示 Token 过期的失败，按需要重新抓取处理
+    // 服务器明确提示登录过期的失败，按需要重新抓取处理
     if (s === "fail" && /过期|重新登录|未登录|请登录|登录失效|登录已失效|token\s*(失效|过期|无效)|not\s*login/i.test(msg)) s = "cookie";
 
     // 同一天已有带奖励的成功记录时，再次运行得到的「今日已签」不覆盖它的奖励文字，只合并本次的资产等信息
@@ -426,13 +384,9 @@ function saveStatus(s, msg, asset) {
     checkinReport("xingchi_status", keep ? keepReward(keep, { s, msg, asset }) : { s, msg, asset }, { name: "星驰API", author: "Muse" });
 }
 
-function maskAccount(name) {
-    const text = String(name || "星驰API");
-    if (text.includes("@")) {
-        const local = text.split("@")[0];
-        return local.length > 4 ? `${local.slice(0, 2)}***${local.slice(-2)}` : `${local.slice(0, 1)}***`;
-    }
-    return text.length > 6 ? `${text.slice(0, 3)}***${text.slice(-2)}` : text;
+function maskAccount(username) {
+    const name = String(username || "").split("@")[0];
+    return name.length > 4 ? `${name.slice(0, 2)}***${name.slice(-2)}` : `${name.slice(0, 1)}***`;
 }
 
 function request(method, path, headers, body, label) {
@@ -441,7 +395,7 @@ function request(method, path, headers, body, label) {
         if (HTTP_POLICY) options.policy = HTTP_POLICY;
         if (body !== undefined) options.body = body;
 
-        // Token 只发给固定 HTTPS 站点；Loon 默认允许不受信任证书，需显式关闭。
+        // 账号密码只发给固定 HTTPS 站点；Loon 默认允许不受信任证书，需显式关闭。
         if ($.isLoon()) {
             options.insecure = false;
             options["auto-redirect"] = false;
@@ -450,28 +404,12 @@ function request(method, path, headers, body, label) {
 
         $.send(options, method, (error, response, text) => {
             if (error) {
-                const err = new Error(`${label}网络请求失败，请检查该网站的 Surge 分流或稍后重试`);
-                reject(err);
+                reject(new Error(`${label}网络请求失败，请检查该网站的 Surge 分流或稍后重试`));
                 return;
             }
 
             const status = Number(response && (response.status || response.statusCode));
             debug(`${label} HTTP ${status}`);
-
-            // 401 由调用方处理（刷新或报 Token 失效），不要在这里直接抛通用错误
-            if (status === 401) {
-                const err = new Error(`${label}返回 401，未授权`);
-                err.status = 401;
-                reject(err);
-                return;
-            }
-
-            if (status < 200 || status >= 300 || !status) {
-                const err = new Error(`${label}返回 HTTP ${status || "未知"}，请在浏览器确认网站是否可访问或需要验证`);
-                err.status = status;
-                reject(err);
-                return;
-            }
 
             let json;
             try {
@@ -483,6 +421,18 @@ function request(method, path, headers, body, label) {
 
             if (!json || typeof json !== "object" || Array.isArray(json)) {
                 reject(new Error(`${label}响应格式异常，请到网站检查`));
+                return;
+            }
+
+            // 登录接口的 Turnstile 拒绝是 400 带 reason，调用方要识别它，
+            // 所以 400 也当作正常响应返回（不抛错），由 checkin() 判断。
+            if (status === 400 && path === "/auth/login") {
+                resolve({ json, headers: response.headers || {} });
+                return;
+            }
+
+            if (status < 200 || status >= 300 || !status) {
+                reject(new Error(`${label}返回 HTTP ${status || "未知"}，请在浏览器确认网站是否可访问或需要验证`));
                 return;
             }
 
