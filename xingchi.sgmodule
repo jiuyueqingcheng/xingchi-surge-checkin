@@ -11,8 +11,8 @@
 #    （登录状态），抓包脚本会自动从 API 请求里抓到 Token 并保存，弹“Token 已更新”。
 #    抓到后再等第二天 09:00 自动签到，或在 Surge 里手动跑一次“星驰API签到”。
 # 2. 脚本地址已指向本仓库的 xingchi.js / xingchi-capture.js：
-#    https://cdn.jsdelivr.net/gh/JiuYueQingCheng/xingchi-surge-checkin@main/xingchi.js
-#    https://cdn.jsdelivr.net/gh/JiuYueQingCheng/xingchi-surge-checkin@main/xingchi-capture.js
+#    https://cdn.jsdelivr.net/gh/JiuYueQingCheng/xingchi-surge-checkin@68a18400540aee93c0e1ec870828b76d41661535/xingchi.js
+#    https://cdn.jsdelivr.net/gh/JiuYueQingCheng/xingchi-surge-checkin@68a18400540aee93c0e1ec870828b76d41661535/xingchi-capture.js
 #    直接导入本模块即可，不用改 script-path。
 # 3. 启用模块后每天在设定时间自动运行（默认 09:00）。
 # 4. 首次使用请按 Surge 提示安装并信任证书（MITM），否则抓不到 Token。
@@ -22,8 +22,8 @@
 # 或改用 BoxJS（填 xingchi_access_token、xingchi_refresh_token）。
 
 [Script]
-星驰API签到 = type=cron,cronexp="{{{checkin_minute}}} {{{checkin_hour}}} * * *",timeout=60,script-path=https://cdn.jsdelivr.net/gh/JiuYueQingCheng/xingchi-surge-checkin@main/xingchi.js,argument=policy={{{policy}}}
-星驰API Token获取 = type=http-request,pattern=^https://(api\.)?xingchiapi\.com/api/v1/,requires-body=true,script-path=https://cdn.jsdelivr.net/gh/JiuYueQingCheng/xingchi-surge-checkin@main/xingchi-capture.js,argument=capture={{{capture}}}
+星驰API签到 = type=cron,cronexp="{{{checkin_minute}}} {{{checkin_hour}}} * * *",timeout=60,script-path=https://cdn.jsdelivr.net/gh/JiuYueQingCheng/xingchi-surge-checkin@68a18400540aee93c0e1ec870828b76d41661535/xingchi.js,argument=policy={{{policy}}}
+星驰API Token获取 = type=http-request,pattern=^https://(api\.)?xingchiapi\.com/api/v1/,requires-body=true,script-path=https://cdn.jsdelivr.net/gh/JiuYueQingCheng/xingchi-surge-checkin@68a18400540aee93c0e1ec870828b76d41661535/xingchi-capture.js,argument=capture={{{capture}}}
 
 [MITM]
 hostname = api.xingchiapi.com, xingchiapi.com
