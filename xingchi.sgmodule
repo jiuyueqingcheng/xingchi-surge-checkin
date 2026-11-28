@@ -26,4 +26,5 @@
 星驰API Token获取 = type=http-request,pattern=^https://(api\.)?xingchiapi\.com/api/v1/,requires-body=true,script-path=https://cdn.jsdelivr.net/gh/JiuYueQingCheng/xingchi-surge-checkin@68a18400540aee93c0e1ec870828b76d41661535/xingchi-capture.js,argument=capture={{{capture}}}
 
 [MITM]
-hostname = api.xingchiapi.com, xingchiapi.com
+#hostname = api.xingchiapi.com, xingchiapi.com
+hostname = %APPEND% api.xingchiapi.com, xingchiapi.com
